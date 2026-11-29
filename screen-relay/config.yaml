@@ -1,0 +1,6 @@
+stream:
+  fps: 30
+  bitrate:
+    min: 2M
+    start: 5M
+    max: 15M

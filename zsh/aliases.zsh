@@ -1,22 +1,34 @@
-# alias mformat="
-# make format-dirs dirs=\"$(
-#   git diff main...HEAD --name-only -- '*.py' \
-#     | sed -n 's#^python/security_assistant/##p' \
-#     | sort -u \
-#     | tr '\n' ' '
-# )\"
-# "
+alias loadenv='source <(cat .env)'
 alias ecron='nvim ~/.config/cron/crontab'
 alias cron-sync='crontab "$HOME/.config/cron/crontab"'
 alias cn="container"
 alias herd-remote="herdr plugin action invoke setup --plugin herdr-mobile-relay.events"
 
-alias mformat='make format-dirs dirs="$(
-  git diff main...HEAD --name-only -- "*.py" \
-    | sed -n "s#^python/security_assistant/##p" \
-    | sort -u \
-    | tr "\n" " "
-)"'
+unalias mformat 2>/dev/null
+mformat() {
+  local -a changed files
+  changed=("${(@f)$(git diff --relative --name-only "$(git merge-base main HEAD)" -- "*.py"; git ls-files --others --exclude-standard -- "*.py" | sed -n "s#^python/security_assistant/##p" | sort -u)}")
+  files=()
+  for file in "${changed[@]}"; do
+    [[ -f "$file" ]] && files+=("$file")
+  done
+  if (( ! ${#files} )); then
+    echo "No changed Python files to format."
+    return 0
+  fi
+  if read -q "reply?Run Ruff format and autofix on ${#files} changed Python files? [y/N] "; then
+    echo
+    command uvx --python 3.11 --from ruff==0.9.6 ruff format "${files[@]}" || return $?
+    command uvx --python 3.11 --from ruff==0.9.6 ruff check --fix "${files[@]}" || return $?
+  else
+    echo
+    echo "Skipping Ruff."
+  fi
+  command uvx --python 3.11 --from black==25.1.0 black "${files[@]}" || return $?
+  command uvx --python 3.11 --from isort==5.13.2 isort --profile black --resolve-all-configs "${files[@]}"
+}
+
+
 
 
 alias eherdr="nvim ~/.config/herdr/config.toml"

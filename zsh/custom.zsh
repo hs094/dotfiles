@@ -726,7 +726,8 @@ _pgf_start_region() {
   if [[ -f "$pidfile" ]]; then
     pid=$(/bin/cat "$pidfile")
     if kill -0 "$pid" 2>/dev/null; then
-      echo "[$region] already running (PID: $pid, localhost:$port)"
+      tshare "$port" || return 1
+      echo "[$region] already running (PID: $pid, localhost:$port, shared on tailnet)"
       return 0
     fi
     /bin/rm -f "$pidfile"
@@ -744,11 +745,13 @@ _pgf_start_region() {
     "${port}:5432" > "$logfile" 2>&1 < /dev/null &
 
   pid=$!
+  disown %+
   echo "$pid" > "$pidfile"
 
   for attempt in {1..10}; do
     if grep -q "Forwarding from 127.0.0.1:${port}" "$logfile" 2>/dev/null; then
-      echo "[$region] forwarding started (localhost:$port, PID: $pid)"
+      tshare "$port" || return 1
+      echo "[$region] forwarding started (localhost:$port, shared on tailnet, PID: $pid)"
       return 0
     fi
     if ! kill -0 "$pid" 2>/dev/null; then
@@ -787,6 +790,7 @@ _pgf_stop_region() {
   else
     echo "[$region] no forwarding process found"
   fi
+  tailscale serve --tcp="$port" off
 }
 
 _pgf_status_region() {
@@ -885,6 +889,187 @@ pg-forward() {
   esac
 }
 
+
+
+# Forward Doris SQL for regional clusters, shared on the tailnet.
+_dof_region_port() {
+  case "$1" in
+    in) echo 19030 ;;
+    eu) echo 19031 ;;
+    jp) echo 19032 ;;
+    us) echo 19033 ;;
+    *) return 1 ;;
+  esac
+}
+
+_dof_region_config() {
+  case "$1" in
+    in|eu|jp|us) echo "$HOME/port-forward/simbian-prod-$1.yaml" ;;
+    *) return 1 ;;
+  esac
+}
+
+_dof_start_region() {
+  local region="$1"
+  local port kubeconfig service_name pidfile logfile pid attempt
+
+  port=$(_dof_region_port "$region") || {
+    echo "[$region] invalid region (use in, eu, jp, or us)"
+    return 1
+  }
+  kubeconfig=$(_dof_region_config "$region")
+  [[ -f "$kubeconfig" ]] || {
+    echo "[$region] Kubernetes config not found: $kubeconfig"
+    return 1
+  }
+
+  service_name=simbian-doris-fe-service
+  pidfile="/tmp/do-forward-$region.pid"
+  logfile="/tmp/do-forward-$region.log"
+
+  if [[ -f "$pidfile" ]]; then
+    pid=$(/bin/cat "$pidfile")
+    if kill -0 "$pid" 2>/dev/null; then
+      tshare "$port" || return 1
+      echo "[$region] already running (localhost:$port, shared on tailnet, PID: $pid)"
+      return 0
+    fi
+    /bin/rm -f "$pidfile"
+  fi
+
+  if lsof -ti tcp:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    echo "[$region] port $port already in use by another process; not starting"
+    return 1
+  fi
+
+  nohup kubectl --kubeconfig="$kubeconfig" port-forward -n simbian \
+    "svc/$service_name" "$port:9030" > "$logfile" 2>&1 < /dev/null &
+  pid=$!
+  disown %+
+  echo "$pid" > "$pidfile"
+
+  for attempt in {1..10}; do
+    if grep -q "Forwarding from 127.0.0.1:$port" "$logfile" 2>/dev/null; then
+      if tshare "$port"; then
+        echo "[$region] Doris SQL forwarding started (localhost:$port, shared on tailnet, PID: $pid)"
+        return 0
+      fi
+      break
+    fi
+    if ! kill -0 "$pid" 2>/dev/null; then
+      break
+    fi
+    /bin/sleep 1
+  done
+
+  echo "[$region] failed to start:"
+  /bin/sed 's/^/  /' "$logfile"
+  kill "$pid" 2>/dev/null
+  /bin/rm -f "$pidfile"
+  tunshare "$port" >/dev/null 2>&1
+  return 1
+}
+
+_dof_stop_region() {
+  local region="$1"
+  local port pidfile pid
+
+  port=$(_dof_region_port "$region") || {
+    echo "[$region] invalid region (use in, eu, jp, or us)"
+    return 1
+  }
+  pidfile="/tmp/do-forward-$region.pid"
+  if [[ -f "$pidfile" ]]; then
+    pid=$(/bin/cat "$pidfile")
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null
+      echo "[$region] stopped"
+    else
+      echo "[$region] process was not running"
+    fi
+    /bin/rm -f "$pidfile"
+  else
+    echo "[$region] no forwarding process found"
+  fi
+  tunshare "$port"
+}
+
+_dof_status_region() {
+  local region="$1"
+  local port pidfile pid
+
+  port=$(_dof_region_port "$region") || {
+    echo "[$region] invalid region"
+    return 1
+  }
+  pidfile="/tmp/do-forward-$region.pid"
+  if [[ -f "$pidfile" ]]; then
+    pid=$(/bin/cat "$pidfile")
+    if kill -0 "$pid" 2>/dev/null; then
+      printf '  \e[32m%-4s\e[0m  \e[32m● running\e[0m  localhost:%s  %s\n' "$region" "$port" "$pid"
+      return 0
+    fi
+    /bin/rm -f "$pidfile"
+  fi
+  printf '  \e[31m%-4s\e[0m  \e[31m○ stopped\e[0m  %-15s %s\n' "$region" '-' '-'
+}
+
+do-forward() {
+  local action="$1"
+  local region="$2"
+  local r failed
+  [[ -n "$action" ]] || action=start
+
+  case "$action" in
+    start)
+      failed=0
+      if [[ -z "$region" ]]; then
+        for r in in eu jp us; do
+          _dof_start_region "$r" || failed=1
+        done
+      else
+        _dof_start_region "$region" || failed=1
+      fi
+      return "$failed"
+      ;;
+    stop)
+      failed=0
+      if [[ -z "$region" ]]; then
+        for r in in eu jp us; do
+          _dof_stop_region "$r" || failed=1
+        done
+      else
+        _dof_stop_region "$region" || failed=1
+      fi
+      return "$failed"
+      ;;
+    status)
+      if [[ -z "$region" ]]; then
+        echo "Doris SQL port forwards:"
+        for r in in eu jp us; do _dof_status_region "$r"; done
+      else
+        _dof_status_region "$region"
+      fi
+      ;;
+    logs)
+      if [[ -z "$region" ]]; then
+        echo "Usage: do-forward logs <region>"
+        return 1
+      fi
+      if [[ -f "/tmp/do-forward-$region.log" ]]; then
+        tail -f "/tmp/do-forward-$region.log"
+      else
+        echo "No forwarding logs for region: $region"
+        return 1
+      fi
+      ;;
+    *)
+      echo "Usage: do-forward {start [region]|stop [region]|status [region]|logs <region>}"
+      return 1
+      ;;
+  esac
+}
+
 dimages() {
   nu -c '
     docker images --format "{{json .}}"
@@ -929,3 +1114,58 @@ dps() {
     | sort-by Name
   '
 }
+
+# Tailscale TCP forwarding
+tshare() {
+    if [[ -z "$1" ]]; then
+        echo "Usage: tshare <port>"
+        return 1
+    fi
+
+    tailscale serve --bg --tcp="$1" "tcp://127.0.0.1:$1"
+}
+
+# Stop TCP forwarding
+tunshare() {
+    tailscale serve --tcp="$1" off
+}
+
+# Tailscale HTTPS forwarding
+tsserve() {
+    if [[ -z "$1" ]]; then
+        echo "Usage: tsserve <port>"
+        return 1
+    fi
+
+    tailscale serve --bg --https="$1" "http://127.0.0.1:$1"
+}
+
+# Stop HTTPS forwarding
+tsstop() {
+    tailscale serve --https="$1" off
+}
+
+# Tailscale HTTP forwarding
+tshttp() {
+    if [[ -z "$1" ]]; then
+        echo "Usage: tshttp <port>"
+        return 1
+    fi
+
+    tailscale serve --bg --http="$1" "http://127.0.0.1:$1"
+}
+
+# Stop HTTP forwarding
+tshttpstop() {
+    tailscale serve --http="$1" off
+}
+
+# Shortcuts
+alias ts='tailscale'
+alias tss='tailscale serve status'
+alias tsreset='tailscale serve reset'
+alias tsip='tailscale ip -4'
+alias tsstatus='tailscale status'
+
+# Get current machine's MagicDNS hostname
+alias tsdns='tailscale status --json | jq -r ".Self.DNSName" | sed "s/\.$//"'
