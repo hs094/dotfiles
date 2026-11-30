@@ -20,6 +20,31 @@ import { Client } from "@notionhq/client"
 
 process.loadEnvFile(`${import.meta.dirname}/.env`)
 
+function getSearchBrowserUrl() {
+  const script = `
+    const p = Application("System Events").processes.byName("Search");
+    const w = p.windows[0];
+    if (!w) throw new Error("No Search browser window");
+    const group = w.uiElements()[0];
+    const url = group.uiElements()
+      .map(e => e.value() || e.name())
+      .find(v => typeof v === "string" && (v.indexOf("http://") === 0 || v.indexOf("https://") === 0));
+    if (!url) throw new Error("Could not find Search address bar URL");
+    url;
+  `
+
+  try {
+    return execSync("osascript -l JavaScript", {
+      input: script,
+      encoding: "utf-8",
+      timeout: 5000,
+      stdio: ["pipe", "pipe", "ignore"],
+    }).trim()
+  } catch {
+    throw new Error("Could not get URL from Search")
+  }
+}
+
 function getBrowserUrl() {
   const browser = execSync(
     `osascript -e ${JSON.stringify('tell application "System Events" to get name of first application process whose frontmost is true')}`,
@@ -29,6 +54,10 @@ function getBrowserUrl() {
       stdio: ["pipe", "pipe", "ignore"],
     }
   ).trim()
+
+  if (browser === "Search") {
+    return getSearchBrowserUrl()
+  }
 
   const browsers = {
     Safari: { app: "Safari", tab: "current" },
