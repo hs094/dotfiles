@@ -165,6 +165,7 @@
               "size": {
                 "px": 42
               },
+              "background": "background",
               "resizable": false
             },
             {
@@ -178,14 +179,6 @@
                     "tab": "active",
                     "pane": {
                       "background": "background",
-                      "border": {
-                        "width": 1,
-                        "color": "border"
-                      },
-                      "focus": {
-                        "width": 1,
-                        "color": "accent"
-                      },
                       "radius": 0,
                       "gap": 0
                     }
@@ -196,36 +189,9 @@
                   "type": "column",
                   "children": [
                     {
-                      "id": "panel-nav",
-                      "type": "block",
-                      "content": {
-                        "mod": "orca-terminal-header",
-                        "props": {
-                          "view": "panel-nav"
-                        }
-                      },
-                      "size": {
-                        "px": 42
-                      }
-                    },
-                    {
                       "id": "panel-body",
                       "type": "stack",
                       "children": [
-                        {
-                          "id": "files",
-                          "type": "block",
-                          "content": {
-                            "mod": "files-open-with"
-                          }
-                        },
-                        {
-                          "id": "changes",
-                          "type": "block",
-                          "content": {
-                            "mod": "better-changes"
-                          }
-                        },
                         {
                           "id": "excalidraw",
                           "type": "block",
@@ -234,7 +200,7 @@
                           }
                         }
                       ],
-                      "active": "files"
+                      "active": "excalidraw"
                     }
                   ],
                   "size": {
@@ -255,6 +221,19 @@
       "type": "block",
       "content": {
         "mod": "desktop-notifications"
+      },
+      "size": {
+        "px": 0
+      }
+    },
+    {
+      "id": "tab-command-listener",
+      "type": "block",
+      "content": {
+        "mod": "orca-terminal-header",
+        "props": {
+          "view": "command-listener"
+        }
       },
       "size": {
         "px": 0

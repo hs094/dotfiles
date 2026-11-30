@@ -1,6 +1,9 @@
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, exec, focused, nextCommand, props } from "herdr";
+import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings, exec, focused, nextCommand, props, setShared } from "herdr";
+
+const TABS_IDLE_TIMEOUT_MS = 1800;
+const TABS_ROW_HEIGHT = 42;
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -60,19 +63,49 @@ function railToHidden(sidebar) {
 
 export default class Tabs extends View {
   init(_props, cx) {
-    if (props()?.view === "panel-nav") return;
+    const view = props()?.view;
+    if (view === "panel-nav") return;
+    if (view === "command-listener") {
+      this.tabHideTask = null;
+      setShared("orca-terminal-header.tabsVisible", true);
+      run("layout.resize", { id: "tabs-row", px: TABS_ROW_HEIGHT });
+      this.scheduleTabsHide(cx);
+      cx.spawn(async (cx) => {
+        for (;;) {
+          const c = await nextCommand();
+          if (c === "close-tab" || c.startsWith("close-tab:")) closeTab(c.slice("close-tab:".length), cx, c === "close-tab");
+          else if (c === "close-pane" || c.startsWith("close-pane:")) closePane(c.slice("close-pane:".length), cx, c === "close-pane");
+          else if (c === "tab-next" || c === "tab-prev" || c.startsWith("tab-select:")) {
+            this.revealTabs(cx);
+            if (c === "tab-next") run("tab.next");
+            else if (c === "tab-prev") run("tab.prev");
+            else run("tab.select", { index: Number(c.slice("tab-select:".length)) });
+          }
+        }
+      });
+      return;
+    }
     this.pressed = null;
     this.panels = JSON.parse(localStorage.getItem("panels") ?? "{}");
-    // "close-tab[:id]" / "close-pane[:id]" from cmd-w, cmd-shift-w (layout:orca-* keys) and my-menu's tab Close.
-    // Only the keys send no id, so only they ask first; menu and button clicks close at once.
-    cx.spawn(async (cx) => {
-      for (;;) {
-        const c = await nextCommand();
-        if (c === "close-tab" || c.startsWith("close-tab:")) closeTab(c.slice("close-tab:".length), cx, c === "close-tab");
-        else if (c === "close-pane" || c.startsWith("close-pane:")) closePane(c.slice("close-pane:".length), cx, c === "close-pane");
-      }
+  }
+
+  scheduleTabsHide(cx) {
+    this.tabHideTask?.cancel();
+    this.tabHideTask = cx.timer.after(TABS_IDLE_TIMEOUT_MS, (cx) => {
+      this.tabHideTask = null;
+      run("layout.resize", { id: "tabs-row", px: 0 });
+      setShared("orca-terminal-header.tabsVisible", false);
+      cx.notify();
     });
   }
+
+  revealTabs(cx) {
+    run("layout.resize", { id: "tabs-row", px: TABS_ROW_HEIGHT });
+    setShared("orca-terminal-header.tabsVisible", true);
+    cx.notify();
+    this.scheduleTabsHide(cx);
+  }
+
 
   // The side panel is remembered per space: switching shows that space's choice
   // (closed if it never had one), and opening or closing it records it.
@@ -109,7 +142,7 @@ export default class Tabs extends View {
       ["files", "Files", "mods/files/file.svg"],
       ["changes", "Changes", "mods/changes/changes.svg"],
       ["excalidraw", "Excalidraw", "mods/excalidraw/icons/freedraw.svg"],
-    ];
+    ].filter(([id]) => find(layout(), "panel-body")?.children?.some(child => child.id === id));
     return h_flex().id("panel-navigation").size_full().px(8).gap(5).items_center().bg(t.chrome).border_b(1).border_color(t.border)
       .children(entries.map(([id, label, icon]) => h_flex().id(`panel-nav-${id}`).h(28).flex_1().min_w(0).px(8).gap(5).items_center().justify_center().rounded(6)
         .text_size(12).bg(active === id ? t.selected : t.chrome).text_color(active === id ? t.foreground : t.muted)
@@ -121,6 +154,7 @@ export default class Tabs extends View {
   }
 
   render() {
+    if (props()?.view === "command-listener") return null;
     if (props()?.view === "panel-nav") return this.renderPanelNav();
     const t = theme();
     const space = spaces().find(p => p.active);
@@ -160,7 +194,7 @@ export default class Tabs extends View {
     return h_flex().size_full().min_w(0).px(10).pl(lightsPadding).gap(3).items_center().bg(t.background)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => { if (Math.abs(e.delta.y) >= 1) run(e.delta.y > 0 ? "tab.prev" : "tab.next"); })
-      .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item)))
+      .when(shared("orca-terminal-header.tabsVisible") !== false, el => el.child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(3).overflow_x_scrollbar().children(shown.map(item))))
       .when(w?.buttons, el => el.child(button("minimize", w.platform === "windows" ? svg("mods/orca-terminal-header/win-min.svg").size(16) : "−", () => run("window.minimize")))
         .child(button("maximize", w.platform === "windows" ? svg(`mods/orca-terminal-header/${w.maximized ? "win-restore" : "win-max"}.svg`).size(16) : "□", () => run("window.maximize")))
         .child(button("close-window", w.platform === "windows" ? svg("mods/orca-terminal-header/win-close.svg").size(16) : svg("mods/my-pane/close.svg").size(13), () => run("window.close"))));

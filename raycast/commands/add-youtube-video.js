@@ -21,10 +21,32 @@ import { Client } from "@notionhq/client"
 process.loadEnvFile(`${import.meta.dirname}/.env`)
 
 function getBrowserUrl() {
-  // ponytail: safari only
+  const browser = execSync(
+    `osascript -e ${JSON.stringify('tell application "System Events" to get name of first application process whose frontmost is true')}`,
+    {
+      encoding: "utf-8",
+      timeout: 2000,
+      stdio: ["pipe", "pipe", "ignore"],
+    }
+  ).trim()
+
+  const browsers = {
+    Safari: { app: "Safari", tab: "current" },
+    "Google Chrome": { app: "Google Chrome", tab: "active" },
+    Chromium: { app: "Chromium", tab: "active" },
+    "Brave Browser": { app: "Brave Browser", tab: "active" },
+    "Microsoft Edge": { app: "Microsoft Edge", tab: "active" },
+    Arc: { app: "Arc", tab: "active" },
+    Firefox: { app: "Firefox", tab: "active" },
+  }
+  const selected = browsers[browser]
+  if (!selected) {
+    throw new Error(`Frontmost app is not a supported browser: ${browser}`)
+  }
+
   try {
     return execSync(
-      `osascript -e ${JSON.stringify('tell application "Safari" to get URL of current tab of front window')}`,
+      `osascript -e ${JSON.stringify(`tell application "${selected.app}" to get URL of ${selected.tab} tab of front window`)}`,
       {
         encoding: "utf-8",
         timeout: 2000,
@@ -32,7 +54,7 @@ function getBrowserUrl() {
       }
     ).trim()
   } catch {
-    throw new Error("Could not get URL from Safari")
+    throw new Error(`Could not get URL from ${browser}`)
   }
 }
 

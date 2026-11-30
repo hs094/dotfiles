@@ -90,8 +90,6 @@ brew "atac"
 brew "aws-vault", link: false
 # Official Amazon AWS command-line interface
 brew "awscli"
-# Cryptography and SSL/TLS Toolkit
-brew "openssl@3", link: true
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
 # Resource monitor. C++ version and continuation of bashtop and bpytop
@@ -162,6 +160,8 @@ brew "dtop"
 brew "dua-cli"
 # Run arbitrary commands when files change
 brew "entr"
+# Cryptography and SSL/TLS Toolkit
+brew "openssl@3", link: true
 # Modern, maintained replacement for ls
 brew "eza"
 # Simple, fast and user-friendly alternative to find
@@ -172,6 +172,8 @@ brew "ffmpeg"
 brew "fftw"
 # Command-line fuzzy finder written in Go
 brew "fzf"
+# GNU awk utility
+brew "gawk"
 # GNU compiler collection
 brew "gcc"
 # Google Drive CLI Client
@@ -478,8 +480,6 @@ brew "metalbear-co/mirrord/mirrord", trusted: true
 brew "modem-dev/tap/hunk", trusted: true
 # Incredibly fast JavaScript runtime, bundler, transpiler and package manager - all in one.
 brew "oven-sh/bun/bun", trusted: true
-# Record Terraform runs with git context, timing, and resource events
-brew "owloops/tap/tfjournal"
 # Terminal trainer that drills advanced Vim techniques in real vim/nvim
 brew "s-sigdel/tap/vimhjkl"
 # A Git history screensaver - watch your code rewrite itself
