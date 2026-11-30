@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { HoverCard, h_flex, v_flex } from "gpui-base";
-import { exec, run, shared, theme } from "herdr";
+import { exec, run, shared, theme, props } from "herdr";
 
 const LINKS = [
   ["automations", "Automations", "mods/sidebar-nav/automations.svg"],
@@ -28,8 +28,10 @@ export default class SidebarNav extends View {
 
   render() {
     const t = theme();
+    const settingsOnly = props()?.view === "settings";
+    const links = LINKS.filter(([mod]) => settingsOnly ? mod === "better-config" : mod !== "better-config");
     return h_flex().id("sidebar-nav").size_full().items_center().bg(t.chrome)
-      .children(LINKS.map(([mod, label, icon]) => {
+      .children(links.map(([mod, label, icon]) => {
         const slot = h_flex().id("slot-" + mod).flex_1().min_w(0).items_center().justify_center();
         const button = h_flex().id("nav-" + mod).size(36).items_center().justify_center().rounded(7).cursor_pointer()
           .text_color(t.muted).hover((s) => s.bg(t.hover).text_color(t.foreground))

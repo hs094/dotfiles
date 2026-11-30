@@ -67,7 +67,7 @@
                     "mod": "sidebar-nav"
                   },
                   "size": {
-                    "weight": 3
+                    "weight": 2
                   }
                 },
                 {
@@ -79,6 +79,19 @@
                       "align": "left",
                       "showRemaining": true,
                       "iconOnly": true
+                    }
+                  },
+                  "size": {
+                    "weight": 1
+                  }
+                },
+                {
+                  "id": "sidebar-settings",
+                  "type": "block",
+                  "content": {
+                    "mod": "sidebar-nav",
+                    "props": {
+                      "view": "settings"
                     }
                   },
                   "size": {
@@ -166,11 +179,11 @@
                     "pane": {
                       "background": "background",
                       "border": {
-                        "width": 0,
+                        "width": 1,
                         "color": "border"
                       },
                       "focus": {
-                        "width": 0,
+                        "width": 1,
                         "color": "accent"
                       },
                       "radius": 0,
