@@ -1,0 +1,14 @@
+{
+  "place": "none",
+  "title": "Scratch Zsh",
+  "palette": [
+    {
+      "title": "Scratch Zsh",
+      "command": "mod.open",
+      "args": {
+        "name": "scratch-zsh"
+      },
+      "words": "terminal shell zsh scratch"
+    }
+  ]
+}

@@ -499,7 +499,9 @@ cask "container"
 # Database management tool
 cask "dbx"
 cask "dopplerhq/cli/doppler-app"
+# Monospaced coding face with a tall lowercase and programming ligatures
 cask "font-jetbrains-mono"
+# JetBrains Mono patched with Nerd Fonts developer icons
 cask "font-jetbrains-mono-nerd-font"
 # Terminal emulator that uses platform-native UI and GPU acceleration
 cask "ghostty"
