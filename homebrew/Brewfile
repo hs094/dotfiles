@@ -349,7 +349,7 @@ brew "rclone"
 # Persistent key-value database, with built-in net interface
 brew "redis"
 # Search tool like grep and The Silver Searcher
-brew "ripgrep", link: false
+brew "ripgrep"
 # Extremely fast tool to remove dupes and other lint from your filesystem
 brew "rmlint", link: false
 # Utility that provides fast incremental file transfer
@@ -396,6 +396,8 @@ brew "tabiew"
 brew "tailscale"
 # TOML toolkit written in Rust
 brew "taplo"
+# Interactive TUI for Homebrew
+brew "taproom"
 # Rich and complete approach to parallelism in C++
 brew "tbb"
 # Command-line packet analyzer
@@ -450,8 +452,6 @@ brew "bellicose100xp/tap/jiq"
 brew "chojs23/tap/concord", link: false, trusted: true
 # Read PDFs, markdown files and web articles in the terminal, and review diffs
 brew "deepanshumishraa/tap/leaf", trusted: true
-# Interactive TUI for Homebrew
-brew "gromgit/brewtils/taproom"
 # Terraform
 brew "hashicorp/tap/terraform"
 # Terminal UI for AWS

@@ -252,7 +252,7 @@
   ],
   "background": "canvas",
   "terminal_padding": [
-    0,
+    10,
     0
   ],
   "titlebar": "none",

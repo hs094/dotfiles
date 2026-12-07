@@ -6,7 +6,7 @@
 // @raycast.mode silent
 
 // Optional parameters:
-// @raycast.icon youtube.svg 
+// @raycast.icon youtube.svg
 // @raycast.key ctrl+cmd+y
 // @raycast.description Add a Video to Youtube DB Page
 
@@ -14,77 +14,16 @@
 // @raycast.author hs094
 // @raycast.authorURL https://raycast.com/hs094
 
-
 import { execSync } from "node:child_process"
 import { Client } from "@notionhq/client"
 
 process.loadEnvFile(`${import.meta.dirname}/.env`)
 
 function getSearchBrowserUrl() {
-  const script = `
-    const p = Application("System Events").processes.byName("Search");
-    const w = p.windows[0];
-    if (!w) throw new Error("No Search browser window");
-    const group = w.uiElements()[0];
-    const url = group.uiElements()
-      .map(e => e.value() || e.name())
-      .find(v => typeof v === "string" && (v.indexOf("http://") === 0 || v.indexOf("https://") === 0));
-    if (!url) throw new Error("Could not find Search address bar URL");
-    url;
-  `
-
-  try {
-    return execSync("osascript -l JavaScript", {
-      input: script,
-      encoding: "utf-8",
-      timeout: 5000,
-      stdio: ["pipe", "pipe", "ignore"],
-    }).trim()
-  } catch {
-    throw new Error("Could not get URL from Search")
-  }
-}
-
-function getBrowserUrl() {
-  const browser = execSync(
-    `osascript -e ${JSON.stringify('tell application "System Events" to get name of first application process whose frontmost is true')}`,
-    {
-      encoding: "utf-8",
-      timeout: 2000,
-      stdio: ["pipe", "pipe", "ignore"],
-    }
+  return execSync(
+    "osascript -e 'tell application \"Search\" to get URL of current tab of front window'",
+    { encoding: "utf-8" }
   ).trim()
-
-  if (browser === "Search") {
-    return getSearchBrowserUrl()
-  }
-
-  const browsers = {
-    Safari: { app: "Safari", tab: "current" },
-    "Google Chrome": { app: "Google Chrome", tab: "active" },
-    Chromium: { app: "Chromium", tab: "active" },
-    "Brave Browser": { app: "Brave Browser", tab: "active" },
-    "Microsoft Edge": { app: "Microsoft Edge", tab: "active" },
-    Arc: { app: "Arc", tab: "active" },
-    Firefox: { app: "Firefox", tab: "active" },
-  }
-  const selected = browsers[browser]
-  if (!selected) {
-    throw new Error(`Frontmost app is not a supported browser: ${browser}`)
-  }
-
-  try {
-    return execSync(
-      `osascript -e ${JSON.stringify(`tell application "${selected.app}" to get URL of ${selected.tab} tab of front window`)}`,
-      {
-        encoding: "utf-8",
-        timeout: 2000,
-        stdio: ["pipe", "pipe", "ignore"],
-      }
-    ).trim()
-  } catch {
-    throw new Error(`Could not get URL from ${browser}`)
-  }
 }
 
 // Validate that the argument is a YouTube video link and return a canonical
@@ -127,7 +66,7 @@ function normalizeYoutubeUrl(input) {
   return clean.toString()
 }
 
-const rawUrl = process.argv[2]?.trim() || getBrowserUrl()
+const rawUrl = process.argv[2]?.trim() || getSearchBrowserUrl()
 
 let videoUrl
 try {
@@ -138,7 +77,7 @@ try {
 }
 
 const notion = new Client({ auth: process.env.NOTION_API_KEY })
-const response = await notion.pages.create({
+await notion.pages.create({
   parent: {
     data_source_id: "21f11c95-6c7b-4d66-9450-66561b1f072c"
   },

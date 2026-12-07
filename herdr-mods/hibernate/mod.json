@@ -1,4 +1,7 @@
 {
   "place": "none",
-  "title": "Hibernate"
+  "title": "Hibernate",
+  "settings": {
+    "after_restart": "auto"
+  }
 }
