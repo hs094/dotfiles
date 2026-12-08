@@ -150,8 +150,148 @@ killp() {
   echo "$pids" | xargs kill -"$sig"
 }
 
-bashly() {
-  docker run --rm -it --user "$(id -u):$(id -g)" --volume "$PWD:/app" dannyben/bashly "$@"
+dkill() {
+    if [[ -z "$1" ]]; then
+        echo "Usage: dkill <container-name>"
+        return 1
+    fi
+
+    docker ps -a --filter "name=$1" --format '{{.Names}}' |
+        xargs -r docker rm -f
+}
+
+webrc() {
+    emulate -L zsh
+    setopt pipefail
+
+    local config web_ports static_ports all_ports port output
+    local branch serve_status
+    local -i start=$SECONDS failures=0
+
+    local C=$'\e[1;36m'
+    local G=$'\e[1;32m'
+    local Y=$'\e[1;33m'
+    local R=$'\e[1;31m'
+    local P=$'\e[1;35m'
+    local D=$'\e[2m'
+    local N=$'\e[0m'
+
+    local line="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+    branch=$(git branch --show-current 2>/dev/null)
+
+    printf "\n${P}╔══════════════════════════════════════════════════╗${N}\n"
+    printf "${P}║          ⚡ W E B R C  /  DEV CONTROL             ║${N}\n"
+    printf "${P}╚══════════════════════════════════════════════════╝${N}\n"
+    printf "${D}  Project : %s${N}\n" "${PWD:t}"
+    printf "${D}  Branch  : %s${N}\n\n" "${branch:-unknown}"
+
+    # ── 01: Discover ports ──────────────────────────
+
+    printf "${C}01 ━ PORT DISCOVERY${N}\n"
+
+    config=$(docker compose config --format json) || return 1
+
+    web_ports=$(printf '%s\n' "$config" | jq -r '
+        .services.web.ports[]?
+        | select((.protocol // "tcp") == "tcp")
+        | .published // empty
+    ' | sort -u) || return 1
+
+    static_ports=$(printf '%s\n' "$config" | jq -r '
+        .services.static.ports[]?
+        | select((.protocol // "tcp") == "tcp")
+        | .published // empty
+    ' | sort -u) || return 1
+
+    all_ports=$(printf '%s\n%s\n' "$web_ports" "$static_ports" |
+        sed '/^$/d' | sort -u)
+
+    printf "  ${G}◆${N} WEB     → %s\n" "${web_ports//$'\n'/, }"
+    printf "  ${G}◆${N} STATIC  → %s\n" "${static_ports//$'\n'/, }"
+
+    # ── 02: Release Tailscale ports ─────────────────
+
+    printf "\n${C}02 ━ TAILSCALE CLEANUP${N}\n"
+
+    for port in ${(f)all_ports}; do
+        [[ -z "$port" ]] && continue
+
+        if output=$(tsstop "$port" 2>&1); then
+            printf "  ${G}✓${N} Port %s released\n" "$port"
+        elif [[ "$output" == *"handler does not exist"* ]]; then
+            printf "  ${Y}–${N} Port %s · no active handler\n" "$port"
+        else
+            printf "  ${R}✗${N} Port %s · cleanup failed\n" "$port"
+            printf "    %s\n" "$output"
+            return 1
+        fi
+    done
+
+    # ── 03: Recreate containers ─────────────────────
+
+    printf "\n${C}03 ━ CONTAINER RECREATION${N}\n\n"
+
+    if ! docker compose up -d --no-deps --force-recreate web static; then
+        printf "\n${R}✗ Container recreation failed${N}\n"
+        printf "${Y}  Tailscale handlers remain stopped.${N}\n"
+        return 1
+    fi
+
+    printf "\n${G}✓ Both containers started${N}\n"
+
+    # ── 04: Restore web Tailscale ────────────────────
+
+    printf "\n${C}04 ━ TAILNET ACCESS${N}\n"
+
+    for port in ${(f)web_ports}; do
+        [[ -z "$port" ]] && continue
+
+        printf "\n  ${P}◆ WEB PORT %s${N}\n" "$port"
+        printf "    Local → ${C}http://127.0.0.1:%s${N}\n" "$port"
+
+        if output=$(tsserve "$port" 2>&1); then
+            printf "    ${G}✓ Tailscale configured${N}\n"
+
+            # Display the actual URL from tsserve.
+            if [[ -n "$output" ]]; then
+                printf '%s\n' "$output" | sed 's/^/    /'
+            fi
+        else
+            printf "    ${R}✗ Tailscale failed${N}\n"
+            printf "    %s\n" "$output"
+            (( failures++ ))
+        fi
+    done
+
+    printf "\n  ${D}Static ports are not re-served.${N}\n"
+
+    # ── 05: Actual Tailscale status ─────────────────
+
+    printf "\n${C}05 ━ ACTIVE TAILSCALE ENDPOINTS${N}\n\n"
+
+    if serve_status=$(tailscale serve status 2>&1); then
+        printf '%s\n' "$serve_status" | sed 's/^/  /'
+    else
+        printf "  ${Y}⚠ Unable to read Tailscale status${N}\n"
+        printf "  %s\n" "$serve_status"
+        (( failures++ ))
+    fi
+
+    # ── Final summary ───────────────────────────────
+
+    printf "\n${D}%s${N}\n" "$line"
+
+    if (( failures == 0 )); then
+        printf "${G}  ✓ RECREATION COMPLETE${N}"
+    else
+        printf "${Y}  ⚠ COMPLETED WITH %d WARNING(S)${N}" "$failures"
+    fi
+
+    printf "  ${D}│ %ss elapsed${N}\n" "$(( SECONDS - start ))"
+    printf "${D}%s${N}\n\n" "$line"
+
+    return $(( failures > 0 ))
 }
 
 drmpat() {
@@ -244,12 +384,47 @@ _docker_svc() {
   esac
 }
 
+_dozzle_tsstop() {
+  local serve_status
+  serve_status=$(tailscale serve status 2>&1) || return 1
+  if print -r -- "$serve_status" | grep -Eq '^[[:space:]]*https://[^[:space:]]+:8080([[:space:]]|$)'; then
+    tsstop 8080
+  fi
+}
+
 dozzle() {
-  _docker_svc "${1:-start}" dozzle http://localhost:8080 amir20/dozzle:latest \
-    -v /var/run/docker.sock:/var/run/docker.sock \
-    -v dozzle_data:/data \
-    -p 8080:8080 \
-    -- --enable-mcp --enable-actions --enable-shell
+  local action="${1:-start}"
+
+  case "$action" in
+    start|update)
+      # Release the HTTPS Serve port before Docker binds it; restore after startup.
+      _dozzle_tsstop || return 1
+      _docker_svc "$action" dozzle http://localhost:8080 amir20/dozzle:latest \
+        -e DOZZLE_AUTH_PROVIDER=simple \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        -v dozzle_data:/data \
+        -p 8080:8080 \
+        -- --enable-mcp --enable-actions --enable-shell || return $?
+      tsserve 8080
+      ;;
+    stop|rm)
+      _dozzle_tsstop || return 1
+      _docker_svc "$action" dozzle http://localhost:8080 amir20/dozzle:latest \
+        -e DOZZLE_AUTH_PROVIDER=simple \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        -v dozzle_data:/data \
+        -p 8080:8080 \
+        -- --enable-mcp --enable-actions --enable-shell
+      ;;
+    *)
+      _docker_svc "$action" dozzle http://localhost:8080 amir20/dozzle:latest \
+        -e DOZZLE_AUTH_PROVIDER=simple \
+        -v /var/run/docker.sock:/var/run/docker.sock \
+        -v dozzle_data:/data \
+        -p 8080:8080 \
+        -- --enable-mcp --enable-actions --enable-shell
+      ;;
+  esac
 }
 
 floci() {
@@ -565,8 +740,7 @@ gitfco() {
 # FZF with Git right in the shell by Junegunn : check out his github below
 # Keymaps for this is available at https://github.com/junegunn/fzf-git.sh
 source ~/.config/scripts/fzf_git.sh
-# Set up fzf key bindings and fuzzy completion
-source <(fzf --zsh)
+# fzf key bindings and completion are initialized once in .zshrc.
 
 # Autosuggestions — load before syntax highlighting so highlighting wraps it
 source /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh
@@ -605,8 +779,6 @@ function y() {
      fi 
 }
 
-# NOTE: FZF
-[ -f "$HOME/.fzf.zsh" ] && source "$HOME/.fzf.zsh"
 
 # bun completions
 [ -s "/Users/personal/.bun/_bun" ] && source "/Users/personal/.bun/_bun"
@@ -898,6 +1070,7 @@ _dof_region_port() {
     eu) echo 19031 ;;
     jp) echo 19032 ;;
     us) echo 19033 ;;
+    airgap) echo 19034 ;;
     *) return 1 ;;
   esac
 }
@@ -905,6 +1078,7 @@ _dof_region_port() {
 _dof_region_config() {
   case "$1" in
     in|eu|jp|us) echo "$HOME/port-forward/simbian-prod-$1.yaml" ;;
+    airgap) echo "$HOME/port-forward/airgap.yaml" ;;
     *) return 1 ;;
   esac
 }
@@ -914,7 +1088,7 @@ _dof_start_region() {
   local port kubeconfig service_name pidfile logfile pid attempt
 
   port=$(_dof_region_port "$region") || {
-    echo "[$region] invalid region (use in, eu, jp, or us)"
+    echo "[$region] invalid region (use in, eu, jp, us, or airgap)"
     return 1
   }
   kubeconfig=$(_dof_region_config "$region")
@@ -975,7 +1149,7 @@ _dof_stop_region() {
   local port pidfile pid
 
   port=$(_dof_region_port "$region") || {
-    echo "[$region] invalid region (use in, eu, jp, or us)"
+    echo "[$region] invalid region (use in, eu, jp, us, or airgap)"
     return 1
   }
   pidfile="/tmp/do-forward-$region.pid"
@@ -1024,7 +1198,7 @@ do-forward() {
     start)
       failed=0
       if [[ -z "$region" ]]; then
-        for r in in eu jp us; do
+        for r in in eu jp us airgap; do
           _dof_start_region "$r" || failed=1
         done
       else
@@ -1035,7 +1209,7 @@ do-forward() {
     stop)
       failed=0
       if [[ -z "$region" ]]; then
-        for r in in eu jp us; do
+        for r in in eu jp us airgap; do
           _dof_stop_region "$r" || failed=1
         done
       else
@@ -1046,7 +1220,7 @@ do-forward() {
     status)
       if [[ -z "$region" ]]; then
         echo "Doris SQL port forwards:"
-        for r in in eu jp us; do _dof_status_region "$r"; done
+        for r in in eu jp us airgap; do _dof_status_region "$r"; done
       else
         _dof_status_region "$region"
       fi

@@ -4,7 +4,10 @@ if [ -f "/opt/homebrew/bin/brew" ]; then
 fi
 
 eval "$(starship init zsh)"
-eval "$(fzf --zsh)"
+# fzf widgets require an interactive terminal with ZLE available.
+if [[ -o interactive && -t 0 ]]; then
+  eval "$(fzf --zsh)"
+fi
 eval "$(zoxide init zsh)"
 
 # Custom zsh

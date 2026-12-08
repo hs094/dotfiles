@@ -86,22 +86,26 @@ for PR_NUM in $PR_LIST; do
     # Optional safety check immediately before merging.
     # This protects against PR state changing between `gh pr list`
     # and the actual merge attempt.
-    PR_STATE=$(
+    PR_INFO=$(
         gh pr view "$PR_NUM" \
             --repo "$TARGET_REPO" \
             --json isDraft,labels,mergeable,mergeStateStatus \
             --jq '
-                if .isDraft then "SKIP_DRAFT"
-                elif any(.labels[]?; (.name | ascii_downcase) == "do not merge") then "SKIP_LABEL"
-                elif .mergeStateStatus == "BEHIND" then "UPDATE"
-                elif (
-                    .mergeable == "MERGEABLE"
-                    and .mergeStateStatus == "CLEAN"
-                ) then "MERGE"
-                else "SKIP"
-                end
+                [
+                    if .isDraft then "SKIP_DRAFT"
+                    elif any(.labels[]?; (.name | ascii_downcase) == "do not merge") then "SKIP_LABEL"
+                    elif .mergeStateStatus == "BEHIND" then "UPDATE"
+                    elif (
+                        .mergeable == "MERGEABLE"
+                        and .mergeStateStatus == "CLEAN"
+                    ) then "MERGE"
+                    else "SKIP"
+                    end,
+                    any(.labels[]?; (.name | ascii_downcase) == "skip-migration-update")
+                ] | @tsv
             '
     )
+    IFS=$'\t' read -r PR_STATE SKIP_MIGRATION_UPDATE <<< "$PR_INFO"
 
     # GitHub can report BLOCKED while an out-of-date PR has checks pending.
     if [ "$PR_STATE" = "SKIP" ]; then
@@ -119,6 +123,8 @@ for PR_NUM in $PR_LIST; do
         fi
     fi
 
+    AUTO_MERGE=false
+
     case "$PR_STATE" in
         SKIP_DRAFT)
             echo "Skipping PR #$PR_NUM: it is a draft."
@@ -135,39 +141,44 @@ for PR_NUM in $PR_LIST; do
                 continue
             fi
 
-            echo "Updating PR #$PR_NUM branch from its base branch..."
-            UPDATE_SUCCEEDED=false
-
-            for ATTEMPT in 1 2 3; do
-                if UPDATE_OUTPUT=$(gh pr update-branch "$PR_NUM" --repo "$TARGET_REPO" 2>&1); then
-                    printf '%s\n' "$UPDATE_OUTPUT"
-                    UPDATE_SUCCEEDED=true
-                    break
-                fi
-
-                printf '%s\n' "$UPDATE_OUTPUT" >&2
-
-                # GitHub rejects the mutation if the head changed after gh read it.
-                # Retry that race with a fresh head SHA; real conflicts are not retryable.
-                if [[ "$UPDATE_OUTPUT" == *"Cannot update PR branch due to conflicts"* ]]; then
-                    break
-                fi
-
-                if [[ "$UPDATE_OUTPUT" != *"head sha didn't match"* || "$ATTEMPT" -eq 3 ]]; then
-                    break
-                fi
-
-                echo "PR #$PR_NUM head changed; retrying branch update..."
-                sleep 2
-            done
-
-            if [ "$UPDATE_SUCCEEDED" = true ]; then
-                echo "Updated PR #$PR_NUM branch from its base branch."
+            if [ "$SKIP_MIGRATION_UPDATE" = true ]; then
+                echo "Skipping PR #$PR_NUM branch update: it has the 'skip-migration-update' label."
+                AUTO_MERGE=true
             else
-                FAILED_UPDATES=$((FAILED_UPDATES + 1))
-                echo "Failed to update PR #$PR_NUM branch." >&2
+                echo "Updating PR #$PR_NUM branch from its base branch..."
+                UPDATE_SUCCEEDED=false
+
+                for ATTEMPT in 1 2 3; do
+                    if UPDATE_OUTPUT=$(gh pr update-branch "$PR_NUM" --repo "$TARGET_REPO" 2>&1); then
+                        printf '%s\n' "$UPDATE_OUTPUT"
+                        UPDATE_SUCCEEDED=true
+                        break
+                    fi
+
+                    printf '%s\n' "$UPDATE_OUTPUT" >&2
+
+                    # GitHub rejects the mutation if the head changed after gh read it.
+                    # Retry that race with a fresh head SHA; real conflicts are not retryable.
+                    if [[ "$UPDATE_OUTPUT" == *"Cannot update PR branch due to conflicts"* ]]; then
+                        break
+                    fi
+
+                    if [[ "$UPDATE_OUTPUT" != *"head sha didn't match"* || "$ATTEMPT" -eq 3 ]]; then
+                        break
+                    fi
+
+                    echo "PR #$PR_NUM head changed; retrying branch update..."
+                    sleep 2
+                done
+
+                if [ "$UPDATE_SUCCEEDED" = true ]; then
+                    echo "Updated PR #$PR_NUM branch from its base branch."
+                else
+                    FAILED_UPDATES=$((FAILED_UPDATES + 1))
+                    echo "Failed to update PR #$PR_NUM branch." >&2
+                fi
+                continue
             fi
-            continue
             ;;
         SKIP)
             echo "Skipping PR #$PR_NUM: it is not clean/mergeable."
@@ -175,9 +186,16 @@ for PR_NUM in $PR_LIST; do
             ;;
     esac
 
-    gh pr merge "$PR_NUM" \
-        --squash \
-        --repo "$TARGET_REPO"
+    if [ "$AUTO_MERGE" = true ]; then
+        gh pr merge "$PR_NUM" \
+            --auto \
+            --squash \
+            --repo "$TARGET_REPO"
+    else
+        gh pr merge "$PR_NUM" \
+            --squash \
+            --repo "$TARGET_REPO"
+    fi
 
     echo "Successfully merged PR #$PR_NUM."
 
