@@ -67,6 +67,7 @@ export default class Tabs extends View {
     if (view === "panel-nav") return;
     if (view === "command-listener") {
       this.tabHideTask = null;
+      this.tabsPinned = false;
       setShared("orca-terminal-header.tabsVisible", true);
       run("layout.resize", { id: "tabs-row", px: TABS_ROW_HEIGHT });
       this.scheduleTabsHide(cx);
@@ -75,6 +76,20 @@ export default class Tabs extends View {
           const c = await nextCommand();
           if (c === "close-tab" || c.startsWith("close-tab:")) closeTab(c.slice("close-tab:".length), cx, c === "close-tab");
           else if (c === "close-pane" || c.startsWith("close-pane:")) closePane(c.slice("close-pane:".length), cx, c === "close-pane");
+          else if (c === "tabs-toggle") {
+            this.tabsPinned = !this.tabsPinned;
+            if (this.tabsPinned) {
+              this.tabHideTask?.cancel();
+              this.tabHideTask = null;
+              run("layout.resize", { id: "tabs-row", px: TABS_ROW_HEIGHT });
+              setShared("orca-terminal-header.tabsVisible", true);
+              cx.notify();
+            } else {
+              run("layout.resize", { id: "tabs-row", px: 0 });
+              setShared("orca-terminal-header.tabsVisible", false);
+              cx.notify();
+            }
+          }
           else if (c === "tab-next" || c === "tab-prev" || c.startsWith("tab-select:")) {
             this.revealTabs(cx);
             if (c === "tab-next") run("tab.next");
@@ -90,6 +105,7 @@ export default class Tabs extends View {
   }
 
   scheduleTabsHide(cx) {
+    if (this.tabsPinned) return;
     this.tabHideTask?.cancel();
     this.tabHideTask = cx.timer.after(TABS_IDLE_TIMEOUT_MS, (cx) => {
       this.tabHideTask = null;

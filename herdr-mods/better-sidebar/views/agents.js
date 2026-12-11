@@ -36,6 +36,8 @@ function toggleSidebar() {
   });
 }
 
+const AGENT_FOCUS_SPACE_KEY = "better-sidebar.agent-focus-space";
+
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
 
 export function lead(tab, all = panes()) {
@@ -270,11 +272,20 @@ export class Agents {
     return sawDone ? RANK.done : (RANK[a.status] ?? 0);
   }
 
+  // Agent focus changes the active space. Tell Spaces not to unfold its parent.
+  focusAgent(addr, action) {
+    const target = agents().find((a) => a.address === addr);
+    const active = spaces().find((s) => s.active)?.id;
+    if (target && target.space !== active) setShared(AGENT_FOCUS_SPACE_KEY, target.space);
+    action();
+  }
+
   // A sub-agent kept as a pane is focused there; one without a pane is peeked.
   peek(addr) {
     const pane = this.paneOf?.get(addr);
-    if (pane) run("pane.focus", { pane });
-    else run("terminal.peek", { terminal: addr });
+    this.focusAgent(addr, () =>
+      pane ? run("pane.focus", { pane }) : run("terminal.peek", { terminal: addr }),
+    );
   }
 
   // Live sub-agents of `addr`, depth first, each with the tree lines in front of it.
@@ -529,7 +540,7 @@ export class Agents {
       .items_center()
       .gap(4)
       .hover((s) => s.bg(t.hover))
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(() => this.focusAgent(a.address, () => run("pane.focus", { pane: a.pane })))
       .child(
         div()
           .flex_1()
@@ -571,7 +582,7 @@ export class Agents {
         else if (hovered) this.hovered = null;
         cx.notify();
       })
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_click(() => this.focusAgent(a.address, () => run("pane.focus", { pane: a.pane })))
       .when(Boolean(pic), (el) => el.child(this.agentIcon(a, pic, subs)))
       .child(this.agentName(a, view, t))
       .when(Boolean(machine), (el) =>

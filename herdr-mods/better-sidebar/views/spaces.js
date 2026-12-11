@@ -36,6 +36,7 @@ import { readGroups, groupTint, isFolded, setFold, toggleFold, fileUnder, newGro
 
 const CARD_DELAY_MS = 450;
 const CARD_CLOSE_MS = 250;
+const AGENT_FOCUS_SPACE_KEY = "better-sidebar.agent-focus-space";
 
 // A repo's working folder, from the [machine, git common dir] key.
 const repoRoot = (g) => JSON.parse(g.repo)[1].replace(/\/\.git\/?$/, "");
@@ -162,7 +163,10 @@ export class Spaces {
     const active = sp.find((w) => w.active)?.id ?? null;
     if (active !== this.revealed) {
       this.revealed = active;
-      if (active) this.reveal(active, cx);
+      if (active) {
+        if (shared(AGENT_FOCUS_SPACE_KEY) === active) setShared(AGENT_FOCUS_SPACE_KEY, null);
+        else this.reveal(active, cx);
+      }
     }
     this.updateColors(sp);
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;

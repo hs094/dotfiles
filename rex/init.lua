@@ -78,7 +78,9 @@ local function float_action(name, title, label, command, requires_repo)
   }
 end
 
-float_action("lazygit_float", "Toggle Lazygit Float", "lazygit", { "lazygit" }, true)
+-- Let Lazygit resolve the repository from the terminal's working directory.
+-- `rex.exec` can fail to resolve a repo even when the terminal is inside one.
+float_action("lazygit_float", "Toggle Lazygit Float", "lazygit", { "lazygit" }, false)
 float_action("zen_review_float", "Toggle Zen Review Float", "zen-review", { user_bin .. "zen-review" }, true)
 
 local function session_block(label)
