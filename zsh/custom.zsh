@@ -165,7 +165,7 @@ webrc() {
     setopt pipefail
 
     local config web_ports static_ports all_ports port output
-    local branch serve_status
+    local branch serve_status service
     local -i start=$SECONDS failures=0
 
     local C=$'\e[1;36m'
@@ -240,14 +240,24 @@ webrc() {
 
     printf "\n${G}✓ Both containers started${N}\n"
 
-    # ── 04: Restore web Tailscale ────────────────────
+    # ── 04: Restore Tailscale for every discovered port ─
 
     printf "\n${C}04 ━ TAILNET ACCESS${N}\n"
 
-    for port in ${(f)web_ports}; do
+    for port in ${(f)all_ports}; do
         [[ -z "$port" ]] && continue
 
-        printf "\n  ${P}◆ WEB PORT %s${N}\n" "$port"
+        if printf '%s\n' "$web_ports" | grep -Fxq "$port"; then
+            service=WEB
+        else
+            service=STATIC
+        fi
+        if printf '%s\n' "$web_ports" | grep -Fxq "$port" &&
+            printf '%s\n' "$static_ports" | grep -Fxq "$port"; then
+            service="WEB + STATIC"
+        fi
+
+        printf "\n  ${P}◆ %s PORT %s${N}\n" "$service" "$port"
         printf "    Local → ${C}http://127.0.0.1:%s${N}\n" "$port"
 
         if output=$(tsserve "$port" 2>&1); then
@@ -264,19 +274,17 @@ webrc() {
         fi
     done
 
-    printf "\n  ${D}Static ports are not re-served.${N}\n"
-
     # ── 05: Actual Tailscale status ─────────────────
 
-    printf "\n${C}05 ━ ACTIVE TAILSCALE ENDPOINTS${N}\n\n"
-
-    if serve_status=$(tailscale serve status 2>&1); then
-        printf '%s\n' "$serve_status" | sed 's/^/  /'
-    else
-        printf "  ${Y}⚠ Unable to read Tailscale status${N}\n"
-        printf "  %s\n" "$serve_status"
-        (( failures++ ))
-    fi
+    # printf "\n${C}05 ━ ACTIVE TAILSCALE ENDPOINTS${N}\n\n"
+    #
+    # if serve_status=$(tailscale serve status 2>&1); then
+    #     printf '%s\n' "$serve_status" | sed 's/^/  /'
+    # else
+    #     printf "  ${Y}⚠ Unable to read Tailscale status${N}\n"
+    #     printf "  %s\n" "$serve_status"
+    #     (( failures++ ))
+    # fi
 
     # ── Final summary ───────────────────────────────
 

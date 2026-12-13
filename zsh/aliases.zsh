@@ -1,13 +1,19 @@
 alias loadenv='source <(cat .env)'
 alias ecron='nvim ~/.config/cron/crontab'
 alias cron-sync='crontab "$HOME/.config/cron/crontab"'
-alias cn="container"
-alias herd-remote="herdr plugin action invoke setup --plugin herdr-mobile-relay.events"
+alias clip-sync='pbpaste | ssh hs094@personal-machine "pbcopy'
 
 unalias mformat 2>/dev/null
 mformat() {
   local -a changed files
-  changed=("${(@f)$(git diff --relative --name-only "$(git merge-base main HEAD)" -- "*.py"; git ls-files --others --exclude-standard -- "*.py" | sed -n "s#^python/security_assistant/##p" | sort -u)}")
+  if [[ "$1" == "--staged" && "$#" -eq 1 ]]; then
+    changed=("${(@f)$(git diff --cached --relative --name-only --diff-filter=ACMR -- "*.py")}")
+  elif [[ "$#" -eq 0 ]]; then
+    changed=("${(@f)$(git diff --relative --name-only "$(git merge-base main HEAD)" -- "*.py"; git ls-files --others --exclude-standard -- "*.py" | sed -n "s#^python/security_assistant/##p" | sort -u)}")
+  else
+    echo "Usage: mformat [--staged]"
+    return 2
+  fi
   files=()
   for file in "${changed[@]}"; do
     [[ -f "$file" ]] && files+=("$file")
@@ -16,14 +22,8 @@ mformat() {
     echo "No changed Python files to format."
     return 0
   fi
-  if read -q "reply?Run Ruff format and autofix on ${#files} changed Python files? [y/N] "; then
-    echo
-    command uvx --python 3.11 --from ruff==0.9.6 ruff format "${files[@]}" || return $?
-    command uvx --python 3.11 --from ruff==0.9.6 ruff check --fix "${files[@]}" || return $?
-  else
-    echo
-    echo "Skipping Ruff."
-  fi
+  command uvx --python 3.11 --from ruff==0.9.6 ruff format "${files[@]}" || return $?
+  command uvx --python 3.11 --from ruff==0.9.6 ruff check --fix "${files[@]}" || return $?
   command uvx --python 3.11 --from black==25.1.0 black "${files[@]}" || return $?
   command uvx --python 3.11 --from isort==5.13.2 isort --profile black --resolve-all-configs "${files[@]}"
 }
