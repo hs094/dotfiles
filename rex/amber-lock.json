@@ -1,0 +1,9 @@
+{
+  "format": 1,
+  "plugins": {
+    "luongnv89/rex-extensions": {
+      "built": "1b96a4df6f09261d2785d77cc6c26e463e4a6ba9",
+      "commit": "1b96a4df6f09261d2785d77cc6c26e463e4a6ba9"
+    }
+  }
+}

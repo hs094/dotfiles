@@ -1,179 +1,327 @@
-local terminal = "com.superlogical.terminal"
 
-local function window_holding(view, block_id)
+-- ============================================================================
+-- Rex configuration
+-- ============================================================================
+
+local TERMINAL = "com.superlogical.terminal"
+
+local HOME = os.getenv("HOME") or ""
+local CONFIG = os.getenv("XDG_CONFIG_HOME")
+
+if not CONFIG or CONFIG == "" then
+  CONFIG = HOME .. "/.config"
+end
+
+local BOUNDS = {
+  float  = { 0.06, 0.06, 0.88, 0.88 },
+  drawer = { 0.60, 0.00, 0.40, 1.00 },
+}
+
+-- ============================================================================
+-- Utilities
+-- ============================================================================
+
+local function checked(result, err)
+  if err ~= nil then
+    error(err, 0)
+  end
+  return result
+end
+
+local function shell(command)
+  return {
+    "zsh",
+    "-lc",
+    'export PATH="$HOME/.local/bin:$PATH"; exec ' .. command,
+  }
+end
+
+local function find_window(view, block_id)
+  local active
+
   for _, window in ipairs(view.windows) do
+    if window.window_id == view.active_window_id then
+      active = window
+    end
+
     for _, layer in ipairs(window.layers) do
       for _, block in ipairs(layer.blocks) do
-        if block.block_id == block_id then return window end
+        if block.block_id == block_id then
+          return window
+        end
       end
     end
   end
-  for _, window in ipairs(view.windows) do
-    if window.window_id == view.active_window_id then return window end
-  end
+
+  return active
 end
 
-local function labeled_float(window, label)
+local function find_float(window, label)
   for _, layer in ipairs(window.layers) do
     if layer.kind ~= "tiled" then
       for _, block in ipairs(layer.blocks) do
-        if block.label == label then return layer end
+        if block.label == label then
+          return layer
+        end
       end
     end
   end
 end
 
-local function working_directory(block_id)
-  if block_id == nil then return nil end
-  local process = rex.block.call(terminal, "process", { block_id = block_id })
-  return process and process.foreground and process.foreground.cwd
-end
+local function find_block(label)
+  local list = checked(rex.session.list_blocks{})
 
-local function repo_root(dir)
-  if dir == nil then return nil end
-  local result = rex.exec({ "git", "rev-parse", "--show-toplevel" }, { cwd = dir, timeout = 5 })
-  if result == nil or not result.ok then return nil end
-  return (result.stdout:gsub("%s+$", ""))
-end
-
-local user_bin = os.getenv("HOME") .. "/.local/bin/"
-local tool_bounds = { 0.06, 0.06, 0.88, 0.88 }
-local drawer_bounds = { 0.6, 0, 0.4, 1 }
-
-local function float_action(name, title, label, command, requires_repo)
-  rex.action{
-    name  = name,
-    title = title,
-    description = "Open " .. label .. " in a floating pane at the focused pane's repo root (or directory), or close it if open.",
-    run   = function(ctx, args)
-      local view, err = rex.session.view{}
-      if err ~= nil then error(err, 0) end
-      local window = window_holding(view, ctx.block_id)
-      if window == nil then error("no window to float " .. label .. " in", 0) end
-
-      local existing = labeled_float(window, label)
-      if existing ~= nil then
-        local _, close_err = rex.session.close_layer{ layer_id = existing.layer_id }
-        if close_err ~= nil then error(close_err, 0) end
-        return
-      end
-
-      local dir = working_directory(ctx.block_id)
-      local root = repo_root(dir)
-      if root == nil and requires_repo then error("not in a git repository: " .. (dir or "unknown directory"), 0) end
-
-      local layout = rex.layout.block{
-        flavor  = terminal .. ".shell",
-        options = { command = command, cwd = root or dir },
-      }
-      layout.block.label = label
-      local _, new_err = rex.session.new_layer{
-        window_id = window.window_id,
-        bounds    = tool_bounds,
-        layout    = layout,
-        focus     = true,
-      }
-      if new_err ~= nil then error(new_err, 0) end
-    end,
-  }
-end
-
--- Let Lazygit resolve the repository from the terminal's working directory.
--- `rex.exec` can fail to resolve a repo even when the terminal is inside one.
-float_action("lazygit_float", "Toggle Lazygit Float", "lazygit", { "lazygit" }, false)
-float_action("zen_review_float", "Toggle Zen Review Float", "zen-review", { user_bin .. "zen-review" }, true)
-
-local function session_block(label)
-  local list, err = rex.session.list_blocks{}
-  if err ~= nil then error(err, 0) end
   for _, block in ipairs(list.blocks) do
-    if block.label == label then return block end
+    if block.label == label then
+      return block
+    end
   end
 end
 
--- float_block only accepts a tiled block, so a detached block is placed beside one first.
-local function tiled_anchor(window, preferred)
+local function find_anchor(window, preferred)
+  local fallback
+
   for _, layer in ipairs(window.layers) do
     if layer.kind == "tiled" then
       for _, block in ipairs(layer.blocks) do
-        if block.block_id == preferred then return preferred end
+        fallback = fallback or block.block_id
+
+        if block.block_id == preferred then
+          return preferred
+        end
       end
-      return layer.blocks[1] and layer.blocks[1].block_id
     end
   end
+
+  return fallback
 end
 
-local function persistent_float_action(name, title, label, bounds, command, at_repo_root)
+-- ============================================================================
+-- Working directory and Git
+-- ============================================================================
+
+local function cwd(block_id)
+  if not block_id then
+    return nil
+  end
+
+  local process = rex.block.call(TERMINAL, "process", {
+    block_id = block_id,
+  })
+
+  return process
+    and process.foreground
+    and process.foreground.cwd
+end
+
+local function git_root(dir)
+  if not dir then
+    return nil
+  end
+
+  local result = rex.exec(
+    { "git", "rev-parse", "--show-toplevel" },
+    { cwd = dir, timeout = 5 }
+  )
+
+  if not result or not result.ok then
+    return nil
+  end
+
+  local root = result.stdout:gsub("%s+$", "")
+
+  return root ~= "" and root or nil
+end
+
+local function resolve_directory(block_id, tool)
+  local dir = cwd(block_id)
+
+  if not tool.repo_root and not tool.requires_repo then
+    return dir
+  end
+
+  local root = git_root(dir)
+
+  if not root and tool.requires_repo then
+    error(
+      "Not in a Git repository: " .. (dir or "unknown directory"),
+      0
+    )
+  end
+
+  return root or dir
+end
+
+-- ============================================================================
+-- Floating panes
+-- ============================================================================
+
+local function create_float(window, ctx, tool)
+  local layout = rex.layout.block{
+    flavor = TERMINAL .. ".shell",
+    options = {
+      command = tool.command,
+      cwd = resolve_directory(ctx.block_id, tool),
+    },
+  }
+
+  layout.block.label = tool.label
+
+  checked(rex.session.new_layer{
+    window_id = window.window_id,
+    bounds = tool.bounds or BOUNDS.float,
+    layout = layout,
+    focus = true,
+  })
+end
+
+local function toggle_transient(window, ctx, tool)
+  local existing = find_float(window, tool.label)
+
+  if existing then
+    checked(rex.session.close_layer{
+      layer_id = existing.layer_id,
+    })
+    return
+  end
+
+  create_float(window, ctx, tool)
+end
+
+local function toggle_persistent(window, ctx, tool)
+  local existing = find_block(tool.label)
+
+  if not existing then
+    create_float(window, ctx, tool)
+    return
+  end
+
+  -- Hide the float without terminating its process.
+  if existing.placement == "placed"
+    and existing.window_id == window.window_id
+  then
+    checked(rex.session.detach_block{
+      block_id = existing.block_id,
+    })
+    return
+  end
+
+  -- Reattach the existing process to the current window.
+  local anchor = find_anchor(window, ctx.block_id)
+
+  if not anchor then
+    error("No tiled pane available for " .. tool.label, 0)
+  end
+
+  checked(rex.session.move_block{
+    block_id = existing.block_id,
+    anchor_block_id = anchor,
+  })
+
+  checked(rex.session.float_block{
+    block_id = existing.block_id,
+    bounds = tool.bounds or BOUNDS.float,
+  })
+
+  checked(rex.session.focus_block{
+    block_id = existing.block_id,
+  })
+end
+
+-- ============================================================================
+-- Action registration
+-- ============================================================================
+
+local function register_tool(tool)
   rex.action{
-    name  = name,
-    title = title,
-    description = "Show or hide this session's " .. label .. " float. Hiding detaches it, so the program keeps running.",
-    run   = function(ctx, args)
-      local view, err = rex.session.view{}
-      if err ~= nil then error(err, 0) end
-      local window = window_holding(view, ctx.block_id)
-      if window == nil then error("no window to show " .. label .. " in", 0) end
+    name = tool.name,
+    title = "Toggle " .. tool.title,
+    description = tool.persistent
+      and ("Show or hide " .. tool.title .. " without terminating it.")
+      or ("Open or close " .. tool.title .. "."),
 
-      local existing = session_block(label)
-      if existing == nil then
-        local dir = working_directory(ctx.block_id)
-        local layout = rex.layout.block{
-          flavor  = terminal .. ".shell",
-          options = { command = command, cwd = at_repo_root and repo_root(dir) or dir },
-        }
-        layout.block.label = label
-        local _, new_err = rex.session.new_layer{
-          window_id = window.window_id,
-          bounds    = bounds,
-          layout    = layout,
-          focus     = true,
-        }
-        if new_err ~= nil then error(new_err, 0) end
-        return
+    run = function(ctx)
+      local view = checked(rex.session.view{})
+      local window = find_window(view, ctx.block_id)
+
+      if not window then
+        error("No window available for " .. tool.label, 0)
       end
 
-      if existing.placement == "placed" and existing.window_id == window.window_id then
-        local _, detach_err = rex.session.detach_block{ block_id = existing.block_id }
-        if detach_err ~= nil then error(detach_err, 0) end
-        return
+      if tool.persistent then
+        toggle_persistent(window, ctx, tool)
+      else
+        toggle_transient(window, ctx, tool)
       end
-
-      local anchor = tiled_anchor(window, ctx.block_id)
-      if anchor == nil then error("no tiled pane to open " .. label .. " beside", 0) end
-      local _, move_err = rex.session.move_block{ block_id = existing.block_id, anchor_block_id = anchor }
-      if move_err ~= nil then error(move_err, 0) end
-      local _, float_err = rex.session.float_block{ block_id = existing.block_id, bounds = bounds }
-      if float_err ~= nil then error(float_err, 0) end
-      local _, focus_err = rex.session.focus_block{ block_id = existing.block_id }
-      if focus_err ~= nil then error(focus_err, 0) end
     end,
   }
+
+  rex.bind(tool.key, tool.name)
 end
 
-persistent_float_action("scratch_drawer", "Toggle Scratch Drawer", "scratch", drawer_bounds, nil, false)
-persistent_float_action("nvim_float", "Toggle Neovim Float", "nvim", tool_bounds, { "nvim" }, true)
-persistent_float_action("zen_octo_float", "Toggle Zen Octo Float", "zen-octo", tool_bounds, { user_bin .. "zen-octo" }, true)
-persistent_float_action("zen_linear_float", "Toggle Zen Linear Float", "zen-linear", tool_bounds, { user_bin .. "zen-linear" }, true)
+-- ============================================================================
+-- Tool definitions
+-- ============================================================================
 
-rex.bind("cmd+g", "lazygit_float")
-rex.bind("cmd+o", "zen_octo_float")
-rex.bind("cmd+l", "zen_linear_float")
-rex.bind("cmd+r", "zen_review_float")
-rex.bind("cmd+\\", "scratch_drawer")
-rex.bind("cmd+e", "nvim_float")
+local TOOLS = {
+  {
+    name = "lazygit_float",
+    title = "Lazygit Float",
+    label = "lazygit",
+    key = "cmd+g",
+    command = { "lazygit" },
+    repo_root = true,
+  },
+  {
+    name = "zen_octo_float",
+    title = "Zen Octo Float",
+    label = "zen-octo",
+    key = "cmd+o",
+    command = shell("zen-octo"),
+    persistent = true,
+    repo_root = true,
+  },
+  {
+    name = "zen_review_float",
+    title = "Zen Review Float",
+    label = "zen-review",
+    key = "cmd+r",
+    command = shell("zen-review"),
+    repo_root = true,
+    requires_repo = true,
+  },
+  {
+    name = "scratch_drawer",
+    title = "Scratch Drawer",
+    label = "scratch",
+    key = "cmd+\\",
+    bounds = BOUNDS.drawer,
+    persistent = true,
+  },
+  {
+    name = "nvim_float",
+    title = "Neovim Float",
+    label = "nvim",
+    key = "cmd+e",
+    command = { "nvim" },
+    persistent = true,
+    repo_root = true,
+  },
+}
+
+for _, tool in ipairs(TOOLS) do
+  register_tool(tool)
+end
+
+-- ============================================================================
+-- Global keybindings
+-- ============================================================================
+
 rex.bind("shift+cmd+r", "session.refresh")
-
--- rex-github: the PR and issue panel (https://github.com/luongnv89/rex-extensions/tree/main/github)
-dofile("/Users/hs094/.config/rex/rex-extensions/github/rex-github.lua")
-rex.bind("cmd+shift+g", "github_panel")
-
--- rex-worktrees: host/repository/worktree sidebar
-dofile("/Users/hs094/.config/rex/rex-extensions/worktrees/rex-worktrees.lua")
-rex.bind("ctrl+alt+w", "worktree_sidebar")
 
 -- >>> leaf >>>
 -- Managed by `leaf rex install`; `leaf rex uninstall` removes it.
 -- plugin: a0bc37c27a208a88
-dofile("/Users/hs094/.config/rex/plugins/leaf/init.lua").setup({ bin = { "/opt/homebrew/bin/leaf" } })
--- open: idle
--- <<< leaf <<<
+dofile(CONFIG .. "/rex/plugins/leaf/init.lua").setup({ bin = { "leaf" } })
+-- open: idle dither minimal
+

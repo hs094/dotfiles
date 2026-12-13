@@ -58,9 +58,11 @@ done'
 alias rm='trash'
 alias ghopen='gh repo view --web'
 alias ghb='gh browse --branch $(git rev-parse --abbrev-ref HEAD)'
-alias bai='npx @langwatch/better-agents init'
-alias skill-add='npx skills add'
-alias rm="trash"
+alias sa='npx skills add -g -y'
+alias srm='npx skills remove -g -y'
+alias sl='npx skills list -g'
+alias su='npx skills update -g -y'
+alias sf='npx skills find'
 alias jl='jless'
 
 # Suffix aliases — run `file.ext` directly to open it
