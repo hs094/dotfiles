@@ -25,3 +25,10 @@ else
   dofile(home .. "/.config/rex/actions/floats.lua")
   dofile(home .. "/.config/rex/actions/extensions.lua")
 end
+
+-- >>> leaf >>>
+-- Managed by `leaf rex install`; `leaf rex uninstall` removes it.
+-- plugin: f8a143427900199d
+dofile(home .. "/.config/rex/plugins/leaf/init.lua").setup()
+-- open: idle classic
+-- <<< leaf <<<

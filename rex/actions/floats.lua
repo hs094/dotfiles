@@ -36,7 +36,6 @@ local function repo_root(dir)
   return (result.stdout:gsub("%s+$", ""))
 end
 
-local user_bin = os.getenv("HOME") .. "/.local/bin/"
 local tool_bounds = { 0.06, 0.06, 0.88, 0.88 }
 local drawer_bounds = { 0.6, 0, 0.4, 1 }
 
@@ -81,7 +80,7 @@ end
 -- Let Lazygit resolve the repository from the terminal's working directory.
 -- `rex.exec` can fail to resolve a repo even when the terminal is inside one.
 float_action("lazygit_float", "Toggle Lazygit Float", "lazygit", { "lazygit" }, false)
-float_action("zen_review_float", "Toggle Zen Review Float", "zen-review", { user_bin .. "zen-review" }, true)
+float_action("zen_review_float", "Toggle Zen Review Float", "zen-review", { "zen-review" }, true)
 
 local function session_block(label)
   local list, err = rex.session.list_blocks{}
@@ -152,8 +151,8 @@ end
 
 persistent_float_action("scratch_drawer", "Toggle Scratch Drawer", "scratch", drawer_bounds, nil, false)
 persistent_float_action("nvim_float", "Toggle Neovim Float", "nvim", tool_bounds, { "nvim" }, true)
-persistent_float_action("zen_octo_float", "Toggle Zen Octo Float", "zen-octo", tool_bounds, { user_bin .. "zen-octo" }, true)
-persistent_float_action("zen_linear_float", "Toggle Zen Linear Float", "zen-linear", tool_bounds, { user_bin .. "zen-linear" }, true)
+persistent_float_action("zen_octo_float", "Toggle Zen Octo Float", "zen-octo", tool_bounds, { "zen-octo" }, true)
+persistent_float_action("zen_linear_float", "Toggle Zen Linear Float", "zen-linear", tool_bounds, { "zen-linear" }, true)
 
 rex.bind("cmd+g", "lazygit_float")
 rex.bind("cmd+o", "zen_octo_float")
