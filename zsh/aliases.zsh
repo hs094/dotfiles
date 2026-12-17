@@ -30,9 +30,7 @@ mformat() {
 
 
 
-
-alias eherdr="nvim ~/.config/herdr/config.toml"
-
+alias ts="tailscale"
 alias n="nvim"
 
 alias ghbranches='git fetch --quiet 2>/dev/null; printf "\033[1;37m%-35s %-15s %10s\033[0m\n" "BRANCH" "UPDATED" "BEHIND|AHEAD"; printf "\033[2m%s\033[0m\n" "$(printf "%.80s" "────────────────────────────────────────────────────────────────────────────────")"; git for-each-ref --sort=-committerdate --format="%(refname:short)|%(committerdate:relative)" refs/heads/ | while IFS="|" read branch date; do

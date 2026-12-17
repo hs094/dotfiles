@@ -149,15 +149,10 @@ local function persistent_float_action(name, title, label, bounds, command, at_r
   }
 end
 
-persistent_float_action("scratch_drawer", "Toggle Scratch Drawer", "scratch", drawer_bounds, nil, false)
 persistent_float_action("nvim_float", "Toggle Neovim Float", "nvim", tool_bounds, { "nvim" }, true)
 persistent_float_action("zen_octo_float", "Toggle Zen Octo Float", "zen-octo", tool_bounds, { "zen-octo" }, true)
-persistent_float_action("zen_linear_float", "Toggle Zen Linear Float", "zen-linear", tool_bounds, { "zen-linear" }, true)
 
 rex.bind("cmd+g", "lazygit_float")
 rex.bind("cmd+o", "zen_octo_float")
-rex.bind("cmd+l", "zen_linear_float")
-rex.bind("cmd+r", "zen_review_float")
-rex.bind("cmd+\\", "scratch_drawer")
 rex.bind("cmd+e", "nvim_float")
 rex.bind("shift+cmd+r", "session.refresh")
